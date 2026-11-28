@@ -1,0 +1,65 @@
+# titaniumgui patches: YouTube Kids channel allow-list
+
+Morphe patches for **YouTube Kids** (phone and tablet) that turn it into a channel allow-list:
+only channels a parent has approved are shown and playable. Everything else is hidden.
+
+These are independent community patches for use with [Morphe](https://morphe.software).
+They are not made or endorsed by the Morphe project or by Google.
+
+### How to use these patches
+
+Click the button below, or manually add this repo URL to Morphe Manager:
+https://github.com/titaniumgui/yt-kids-morphe-patches
+
+<a href="https://morphe.software/add-source?github=titaniumgui/yt-kids-morphe-patches">
+  <img src=".github/assets/add-to-morphe.svg" alt="Add to Morphe" height="48">
+</a>
+
+## What it does
+
+- **Allow-list filtering:** home, search and the "up next" row only show videos and channels you allowed.
+  With an empty list, nothing is shown.
+- **Playback blocking:** videos from channels that aren't allowed, or whose channel is unknown, won't play.
+- **"Allow this channel" / "Remove channel" button** on the watch screen (next to Subscribe) and on
+  channel pages. It is protected by the app's own parental gate (math question or your custom passcode).
+- **"Allowed channels" in parent Settings:** review and remove channels, and turn on **parent mode**,
+  which pauses filtering for 15 minutes so you can browse and find channels to allow.
+- **Installs next to the official app:** it uses its own package ID (`app.titaniumgui.android.apps.youtube.kids`, changeable in the patch options), so it doesn't
+  conflict with YouTube Kids from the Play Store and is never replaced by its updates.
+
+Each device keeps its own allow-list.
+
+### Tips
+
+- Set a custom passcode in YouTube Kids' parent settings. Older children can solve the math question.
+- Use the app signed out. Google sign-in is not supported in the patched app.
+
+### Known limitations
+
+- A video's channel is learned from home and search. Videos from an allowed channel that were never
+  seen there (some "up next" items, autoplay, shared links) may be hidden or blocked.
+- Playlists are hidden, even from allowed channels, because they carry no channel ID.
+- The patches target one specific YouTube Kids version, listed below.
+
+## 🩹 Patches list
+
+<!-- PATCHES_START -->
+
+#### The list of patches is generated automatically when the first release is created.
+
+<!-- PATCHES_END -->
+
+## 🛠️ Building locally
+
+- Add a GitHub token with `read:packages` to `~/.gradle/gradle.properties` as `gpr.user` / `gpr.key`
+  (see the [Morphe patcher setup](https://github.com/MorpheApp/morphe-patcher/blob/main/docs/2_1_setup.md)).
+- Run `./gradlew buildAndroid`.
+- The built patches file is `patches/build/libs/patches-*.mpp`. Apply it with
+  [Morphe Desktop](https://github.com/MorpheApp/morphe-desktop) or Morphe Manager like any other patch bundle.
+
+See the [Morphe documentation](https://github.com/MorpheApp/morphe-documentation) for more information.
+
+## 📜 License
+
+titaniumgui patches are licensed under the [GNU General Public License v3.0](LICENSE).
+Built from the [Morphe patches template](https://github.com/MorpheApp/morphe-patches-template).
