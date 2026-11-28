@@ -44,9 +44,11 @@ Each device keeps its own allow-list.
 ## 🩹 Patches list
 
 <!-- PATCHES_START -->
+> **[v1.0.0](https://github.com/titaniumgui/yt-kids-morphe-patches/releases/tag/v1.0.0)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**2 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
-#### The list of patches is generated automatically when the first release is created.
-
+| # | App | Patches | Version | Package |
+|---|---|---|---|---|
+| 1 | [**YT Kids**](PATCHES.md#yt-kids-comgoogleandroidappsyoutubekids) | 2 | `11.46.543` | [`com.google.android.apps.youtube.kids`](https://play.google.com/store/apps/details?id=com.google.android.apps.youtube.kids) |
 <!-- PATCHES_END -->
 
 ## 🛠️ Building locally
