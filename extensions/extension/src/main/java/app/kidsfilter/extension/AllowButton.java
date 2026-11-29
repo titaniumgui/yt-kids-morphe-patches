@@ -29,6 +29,7 @@ final class AllowButton extends TextView {
     private final boolean watchScreen;
     private String channelId;
     private String channelName;
+    private boolean shownAllowed;
 
     private AllowButton(Context context, boolean watchScreen) {
         super(context);
@@ -75,7 +76,7 @@ final class AllowButton extends TextView {
             KidsFilter.log("watch button: added to " + group.getClass().getName());
         }
         watchButton = new WeakReference<>(button);
-        button.bind(KidsFilter.currentChannelId, KidsFilter.currentChannelName);
+        refreshWatchButton();
     }
 
     static void bindChannelHeader(View container, String channelId, String channelName) {
@@ -93,11 +94,46 @@ final class AllowButton extends TextView {
         button.bind(channelId, channelName);
     }
 
+    /**
+     * The channel named in the player's title bar wins over the last player request: the app
+     * also requests the next video in advance, which may be from another channel.
+     */
     static void refreshWatchButton() {
         AllowButton button = watchButton.get();
-        if (button != null) {
-            button.bind(KidsFilter.currentChannelId, KidsFilter.currentChannelName);
+        if (button == null) return;
+        String id = null;
+        String name = null;
+        View area = button;
+        for (int up = 0; up < 2 && id == null && area.getParent() instanceof ViewGroup; up++) {
+            area = (View) area.getParent();
+            name = shownChannelName((ViewGroup) area);
+            id = KidsFilter.channelIdForName(name);
         }
+        if (id == null) {
+            id = KidsFilter.currentChannelId;
+            name = KidsFilter.currentChannelName;
+        }
+        boolean allowed = KidsFilter.isChannelAllowed(id);
+        if (!TextUtils.equals(id, button.channelId) || button.shownAllowed != allowed
+                || (id != null && button.getVisibility() != View.VISIBLE)) {
+            button.bind(id, name);
+        }
+    }
+
+    /** The first text in the group that is the name of a known channel. */
+    private static String shownChannelName(ViewGroup group) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child instanceof AllowButton || child.getVisibility() != View.VISIBLE) continue;
+            if (child instanceof TextView) {
+                String text = String.valueOf(((TextView) child).getText());
+                if (KidsFilter.channelIdForName(text) != null) return text;
+            } else if (child instanceof ViewGroup) {
+                String text = shownChannelName((ViewGroup) child);
+                if (text != null) return text;
+            }
+        }
+        return null;
     }
 
     private static AllowButton findIn(ViewGroup group) {
@@ -134,6 +170,7 @@ final class AllowButton extends TextView {
             return;
         }
         boolean allowed = KidsFilter.isChannelAllowed(channelId);
+        shownAllowed = allowed;
         setText(allowed ? "Remove channel" : "Allow this channel");
         GradientDrawable background = new GradientDrawable();
         background.setCornerRadius(dp(getContext(), 16));

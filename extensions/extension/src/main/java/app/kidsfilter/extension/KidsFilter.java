@@ -26,6 +26,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * Channel allow-list for YouTube Kids.
@@ -51,6 +52,7 @@ public final class KidsFilter {
 
     private static final String PREFS_NAME = "kidsfilter";
     private static final String PREF_ALLOWED = "allowed_channels";
+    private static final String NOT_ALLOWED_MESSAGE = "This channel isn't allowed";
 
     private static final long PARENT_MODE_DURATION_MS = 15 * 60 * 1000L;
 
@@ -93,15 +95,22 @@ public final class KidsFilter {
 
     private static volatile long parentModeUntil;
 
+    /** Pages in a row with nothing allowed before paging stops (list not empty). */
+    private static final int MAX_EMPTY_PAGES = 8;
+    /** list controller -> pages in a row that filtering left without content. */
+    private static final WeakHashMap<Object, Integer> emptyPages = new WeakHashMap<>();
+    /** Number of content items let through; used to tell whether a page had any. */
+    private static volatile int allowedContentSeen;
+    private static volatile boolean hiddenContent;
+    /** The last paging request was refused, so a loading placeholder will never finish. */
+    private static volatile boolean pagingStopped;
+
     private static Runnable pendingGateAction;
 
     // Current watch screen state (UI thread).
     static volatile String currentVideoId;
     static volatile String currentChannelId;
     static volatile String currentChannelName;
-
-    private static String lastBlockedWatchVideoId;
-    private static long lastBlockedWatchTime;
 
     private static volatile String videoTileClass;
     private static volatile String channelTileClass;
@@ -134,6 +143,27 @@ public final class KidsFilter {
         return "";
     }
 
+    /**
+     * Replaced by the patch with the obfuscated browse service member names:
+     * createRequestMethod|sendMethod|browseIdField.
+     */
+    static String browseMembers() {
+        return "";
+    }
+
+    /** Replaced by the patch with the list controller's bulk insert: className|methodName. */
+    static String listAddAllMethod() {
+        return "";
+    }
+
+    /**
+     * Replaced by the patch with the field names of the playback start descriptor:
+     * descriptorProtoField|videoIdField.
+     */
+    static String descriptorMembers() {
+        return "";
+    }
+
     // endregion
 
     // region Init
@@ -147,6 +177,7 @@ public final class KidsFilter {
                 appContext = activity.getApplicationContext();
             }
             ensureLoaded();
+            if (activity != null) UiTweaks.start(activity);
             log("init: " + allowedCount() + " allowed channel(s), video tile class="
                     + getVideoTileClass() + ", channel tile class=" + getChannelTileClass());
         } catch (Throwable t) {
@@ -249,6 +280,7 @@ public final class KidsFilter {
                 name = channelNames.get(channelId);
             }
             allowedChannels.put(channelId, TextUtils.isEmpty(name) ? channelId : name);
+            emptyPages.clear();
             saveLocked();
         }
         log("allow-list: added " + channelId + " (" + name + ")");
@@ -262,6 +294,22 @@ public final class KidsFilter {
             saveLocked();
         }
         log("allow-list: removed " + channelId);
+    }
+
+    /**
+     * Adds imported channels to the allow-list.
+     *
+     * @param replace remove channels that are not in the imported list.
+     */
+    static void importChannels(Map<String, String> channels, boolean replace) {
+        ensureLoaded();
+        synchronized (lock) {
+            if (replace) allowedChannels.clear();
+            allowedChannels.putAll(channels);
+            emptyPages.clear();
+            saveLocked();
+        }
+        refreshWatchButton();
     }
 
     static boolean isParentModeActive() {
@@ -350,7 +398,7 @@ public final class KidsFilter {
 
     // region Caches
 
-    private static void cacheVideoChannel(String videoId, String channelId) {
+    static void cacheVideoChannel(String videoId, String channelId) {
         if (TextUtils.isEmpty(videoId) || TextUtils.isEmpty(channelId)) return;
         synchronized (lock) {
             videoToChannel.put(videoId, channelId);
@@ -371,6 +419,20 @@ public final class KidsFilter {
         }
     }
 
+    static String channelIdForName(String name) {
+        if (TextUtils.isEmpty(name)) return null;
+        synchronized (lock) {
+            for (Map.Entry<String, String> entry : allowedChannels.entrySet()) {
+                if (name.equals(entry.getValue())) return entry.getKey();
+            }
+            // Iterate a copy: reading the LRU map reorders it.
+            for (Map.Entry<String, String> entry : new ArrayList<>(channelNames.entrySet())) {
+                if (name.equals(entry.getValue())) return entry.getKey();
+            }
+        }
+        return null;
+    }
+
     static String cachedChannelName(String channelId) {
         if (channelId == null) return null;
         synchronized (lock) {
@@ -382,23 +444,75 @@ public final class KidsFilter {
 
     // region Playback hooks
 
+    /** A request this soon after another one is the app preparing the next video. */
+    private static final long PRELOAD_WINDOW_MS = 5000;
+    private static String lastStartVideoId;
+    private static long lastStartTime;
+
+    /**
+     * Injection point: a player request being built from a playback start descriptor.
+     * <p>
+     * When autoplay prepares a next video that is not known to be allowed (YouTube's own
+     * suggestion), rewrites the descriptor to an allowed channel's video, so the player, the
+     * title and "up next" all follow it. Videos the child can pick are always known, so they
+     * are never rewritten.
+     */
+    public static void onPlaybackStart(Object descriptor) {
+        try {
+            if (descriptor == null) return;
+            String[] m = descriptorMembers().split("\\|", -1);
+            if (m.length != 2) return;
+            Field protoField = field(descriptor.getClass(), m[0]);
+            Object proto = protoField.get(descriptor);
+            if (proto == null) return;
+            Field videoIdField = field(proto.getClass(), m[1]);
+            String videoId = (String) videoIdField.get(proto);
+            if (TextUtils.isEmpty(videoId)) return;
+
+            String previous = lastStartVideoId;
+            long now = SystemClock.elapsedRealtime();
+            boolean preload = previous != null && !previous.equals(videoId)
+                    && now - lastStartTime < PRELOAD_WINDOW_MS
+                    && isChannelAllowed(cachedChannelForVideo(previous));
+            if (preload && !isParentModeActive()
+                    && !isChannelAllowed(cachedChannelForVideo(videoId))) {
+                String replacement = ChannelFeed.replacementFor(previous,
+                        cachedChannelForVideo(previous));
+                log("autoplay: next video=" + videoId + " is not allowed, using " + replacement);
+                if (replacement != null) {
+                    videoIdField.set(proto, replacement);
+                    return;
+                }
+            }
+            // Only a video that plays starts a new window, not the one prepared after it.
+            if (!preload) {
+                lastStartVideoId = videoId;
+                lastStartTime = now;
+            }
+        } catch (Throwable t) {
+            logError("onPlaybackStart failed", t);
+        }
+    }
+
     /**
      * Injection point: player request builder (first parameter = video id).
+     * Refuses videos already known to be from another channel. Videos whose channel is not
+     * known yet are decided when their response arrives ({@link #onPlayerResponse}).
      *
-     * @return the original video id if playback is allowed, otherwise an invalid id.
+     * @return the original video id, or an invalid id to refuse playback.
      */
     public static String onPlayerRequest(String videoId) {
         try {
+            if (videoId == null) return isParentModeActive() ? null : BLOCKED_VIDEO_ID;
             String channelId = cachedChannelForVideo(videoId);
             setCurrentVideo(videoId, channelId);
-            if (isParentModeActive()) {
-                log("player request: video=" + videoId + " channel=" + channelId + " -> allowed (parent mode)");
+            if (isParentModeActive() || channelId == null || isChannelAllowed(channelId)) {
+                log("player request: video=" + videoId + " channel=" + channelId + " -> sent");
                 return videoId;
             }
-            boolean allowed = channelId != null && isChannelAllowed(channelId);
-            log("player request: video=" + videoId + " channel=" + channelId
-                    + " -> " + (allowed ? "allowed" : (channelId == null ? "BLOCKED (unknown channel)" : "BLOCKED")));
-            return allowed ? videoId : BLOCKED_VIDEO_ID;
+            log("player request: video=" + videoId + " channel=" + channelId + " -> BLOCKED");
+            toast(NOT_ALLOWED_MESSAGE);
+            return BLOCKED_VIDEO_ID;
         } catch (Throwable t) {
             logError("onPlayerRequest failed, blocking " + videoId, t);
             return isParentModeActive() ? videoId : BLOCKED_VIDEO_ID;
@@ -407,8 +521,7 @@ public final class KidsFilter {
 
     /**
      * Updates the watch screen "Allow this channel" button for the video being loaded.
-     * The channel comes from the feed caches (the watch-screen channel binder does not run
-     * for Elements-based watch pages).
+     * The channel comes from the feed caches or from the player response.
      */
     private static void setCurrentVideo(String videoId, String channelId) {
         if (TextUtils.isEmpty(videoId) || BLOCKED_VIDEO_ID.equals(videoId)) return;
@@ -420,100 +533,71 @@ public final class KidsFilter {
     }
 
     /**
-     * Injection point: PlayerResponseModel constructor. Observe only: fills the caches.
+     * Injection point: network player response callback, before the player receives it.
+     * This is where every fetched video's channel is known for certain.
      *
      * @param videoDetails the player response VideoDetails proto (may be null).
+     * @return false to replace the response with an empty one, so the video cannot play.
      */
-    public static void onPlayerResponse(Object videoDetails) {
+    public static boolean onPlayerResponse(Object videoDetails) {
         try {
-            if (videoDetails == null) {
-                log("player response: no videoDetails");
-                return;
+            String videoId = null;
+            String channelId = null;
+            String author = null;
+            byte[] bytes = videoDetails == null ? null : ProtoReader.serialize(videoDetails);
+            if (bytes != null) {
+                videoId = ProtoReader.findString(bytes, DETAILS_VIDEO_ID);
+                channelId = ProtoReader.findString(bytes, DETAILS_CHANNEL_ID);
+                author = ProtoReader.findString(bytes, DETAILS_AUTHOR);
             }
-            byte[] bytes = ProtoReader.serialize(videoDetails);
-            if (bytes == null) {
-                log("player response: parse failure (serialize)");
-                return;
-            }
-            String videoId = ProtoReader.findString(bytes, DETAILS_VIDEO_ID);
-            String channelId = ProtoReader.findString(bytes, DETAILS_CHANNEL_ID);
-            String author = ProtoReader.findString(bytes, DETAILS_AUTHOR);
+            if (TextUtils.isEmpty(channelId)) channelId = null;
             cacheVideoChannel(videoId, channelId);
             cacheChannelName(channelId, author);
-            log("player response: video=" + videoId + " channel=" + channelId + " author=" + author);
-        } catch (ProtoReader.MalformedException e) {
-            log("player response: parse failure " + e.getMessage());
+            if (videoId != null && videoId.equals(currentVideoId)) {
+                setCurrentVideo(videoId, channelId);
+            }
+
+            boolean allowed = isParentModeActive()
+                    || (channelId != null && isChannelAllowed(channelId));
+            log("player response: video=" + videoId + " channel=" + channelId + " author=" + author
+                    + " -> " + (allowed ? "allowed" : "BLOCKED"));
+            // A response without video details is the app's own error; leave its message alone.
+            if (!allowed && channelId != null && videoId != null && videoId.equals(currentVideoId)) {
+                toast(NOT_ALLOWED_MESSAGE);
+            }
+            return allowed;
         } catch (Throwable t) {
             logError("onPlayerResponse failed", t);
+            return isParentModeActive();
         }
     }
+
+    // endregion
+
+    // region Channel feed hooks
 
     /**
-     * Injection point: end of the watch-screen channel binder (UI thread).
-     * Authoritative check for the currently playing video.
-     *
-     * @param anchor    any view of the watch screen (used for context).
-     * @param videoId   current video id.
-     * @param channelId channel id from the current player response (may be null).
-     * @param author    channel name (may be null).
+     * Injection point: the watch screen handing its "up next" items to the tile row.
      */
-    public static void onWatchChannel(View anchor, String videoId, String channelId, CharSequence author) {
+    public static List<?> extendUpNext(List<?> items) {
         try {
-            if (TextUtils.isEmpty(channelId)) {
-                channelId = cachedChannelForVideo(videoId);
-            } else {
-                cacheVideoChannel(videoId, channelId);
-            }
-            String name = author != null ? author.toString() : null;
-            if (TextUtils.isEmpty(name)) {
-                name = cachedChannelName(channelId);
-            } else {
-                cacheChannelName(channelId, name);
-            }
-
-            currentVideoId = videoId;
-            currentChannelId = channelId;
-            currentChannelName = name;
-            refreshWatchButton();
-
-            boolean parentMode = isParentModeActive();
-            boolean allowed = parentMode || (channelId != null && isChannelAllowed(channelId));
-            log("watch: video=" + videoId + " channel=" + channelId + " name=" + name + " -> "
-                    + (allowed ? (parentMode ? "allowed (parent mode)" : "allowed")
-                    : (channelId == null ? "BLOCKED (unknown channel)" : "BLOCKED")));
-
-            if (!allowed) {
-                blockWatchScreen(anchor, videoId);
-            }
+            if (items == null || isParentModeActive()) return items;
+            List<?> row = ChannelFeed.extendRow(items, currentVideoId, currentChannelId);
+            log("up next: " + items.size() + " item(s) from the app, " + row.size() + " in the row");
+            return row;
         } catch (Throwable t) {
-            logError("onWatchChannel failed", t);
+            logError("extendUpNext failed", t);
+            return items;
         }
     }
 
-    private static void blockWatchScreen(View anchor, String videoId) {
-        long now = SystemClock.elapsedRealtime();
-        if (TextUtils.equals(videoId, lastBlockedWatchVideoId) && now - lastBlockedWatchTime < 2000) {
-            return;
+    /** Injection point: the app's browse service creating a request. */
+    public static void onBrowseRequest(Object service, Object identity) {
+        try {
+            ChannelFeed.capture(service, identity);
+        } catch (Throwable t) {
+            logError("onBrowseRequest failed", t);
         }
-        lastBlockedWatchVideoId = videoId;
-        lastBlockedWatchTime = now;
-
-        toast("This channel isn't allowed");
-        final Activity activity = anchor == null ? null : findActivity(anchor.getContext());
-        if (activity == null) {
-            log("watch: no activity to leave the watch screen");
-            return;
-        }
-        mainHandler.post(() -> {
-            try {
-                if (!activity.isFinishing()) {
-                    log("watch: leaving watch screen");
-                    activity.onBackPressed();
-                }
-            } catch (Throwable t) {
-                logError("watch: failed to leave", t);
-            }
-        });
     }
 
     // endregion
@@ -565,28 +649,91 @@ public final class KidsFilter {
     /**
      * Injection point: section controller bulk insert.
      *
+     * @param controller the list controller receiving the items (used to limit paging).
      * @return the collection without non-allowed video/channel items
      * (the original instance if nothing is dropped).
      */
-    public static Collection<?> filterSectionItems(Collection<?> items) {
+    public static Collection<?> filterSectionItems(Object controller, Collection<?> items) {
         try {
             if (items == null || items.isEmpty()) return items;
             ArrayList<Object> kept = new ArrayList<>(items.size());
             Set<String> types = new LinkedHashSet<>();
             int dropped = 0;
+            int contentBefore = allowedContentSeen;
+            boolean home = false;
+            Set<String> videos = new LinkedHashSet<>();
             for (Object item : items) {
                 if (item != null) types.add(item.getClass().getName());
-                if (isItemAllowed(item, "section")) {
+                byte[] element = item == null ? null : ElementScanner.elementBytes(item);
+                String videoId = null;
+                if (element != null) {
+                    ChannelFeed.learnItemType(item);
+                    List<String> strings = ElementScanner.strings(element);
+                    videoId = ElementScanner.thumbnailVideoId(strings);
+                    home |= ChannelFeed.isHomeItem(strings);
+                }
+                if (isItemAllowed(item, "section")
+                        && ChannelFeed.isNewToList(controller, videoId)) {
+                    if (videoId != null) videos.add(videoId);
                     kept.add(item);
                 } else {
                     dropped++;
                 }
             }
+            countPage(controller, dropped, allowedContentSeen != contentBefore);
+            if (home && controller != null) ChannelFeed.onHomeBatch(controller, videos);
             log("section: " + items.size() + " item(s), dropped " + dropped + ", types=" + types);
             return dropped == 0 ? items : kept;
         } catch (Throwable t) {
             logError("filterSectionItems failed", t);
             return items;
+        }
+    }
+
+    private static void countPage(Object controller, int dropped, boolean hadAllowedContent) {
+        pagingStopped = false;
+        if (dropped > 0) hiddenContent = true;
+        if (controller == null) return;
+        synchronized (lock) {
+            if (hadAllowedContent) {
+                emptyPages.remove(controller);
+            } else if (dropped > 0) {
+                Integer count = emptyPages.get(controller);
+                emptyPages.put(controller, count == null ? 1 : count + 1);
+            }
+        }
+    }
+
+    /** True once filtering has removed something from a list. */
+    static boolean hasHiddenContent() {
+        return hiddenContent;
+    }
+
+    static boolean isPagingStopped() {
+        return pagingStopped;
+    }
+
+    /**
+     * Injection point: list controller continuation request.
+     *
+     * @return true to skip loading the next page: with an empty allow-list nothing could be
+     * shown, otherwise after several pages in a row with nothing allowed.
+     */
+    public static boolean shouldStopPaging(Object controller) {
+        try {
+            if (isParentModeActive()) return false;
+            ensureLoaded();
+            synchronized (lock) {
+                Integer count = emptyPages.get(controller);
+                if (count == null) return false;
+                boolean stop = count >= (allowedChannels.isEmpty() ? 1 : MAX_EMPTY_PAGES);
+                if (stop) pagingStopped = true;
+                if (stop) log("paging: stopped after " + count + " page(s) with nothing allowed");
+                return stop;
+            }
+        } catch (Throwable t) {
+            logError("shouldStopPaging failed", t);
+            return false;
         }
     }
 
@@ -627,6 +774,7 @@ public final class KidsFilter {
 
             boolean parentMode = isParentModeActive();
             boolean allowed = parentMode || (channelId != null && isChannelAllowed(channelId));
+            if (allowed) allowedContentSeen++;
             if (DEBUG) {
                 log(source + ": " + (kind == KIND_VIDEO ? "video=" + videoId + " " : "channel tile ")
                         + "channel=" + channelId
@@ -705,6 +853,7 @@ public final class KidsFilter {
             }
             reason = allowed ? "kept" : "DROPPED";
         }
+        if (allowed && content) allowedContentSeen++;
         if (DEBUG) {
             log(source + ": element " + item.getClass().getName()
                     + " bytes=" + (bytes == null ? 0 : bytes.length)

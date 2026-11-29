@@ -36,27 +36,23 @@ internal object PlayerRequestBuilderFingerprint : Fingerprint(
 )
 
 /**
- * Static PlayerResponseModel parser (npr.ah([BJ)). Class anchor for the constructor.
+ * Network player response callback (rro.j): receives the PlayerResponse proto of every fetched
+ * video, wraps it in the player's model and hands it on.
  */
-internal object PlayerResponseModelParseFingerprint : Fingerprint(
-    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
-    returnType = "L",
-    parameters = listOf("[B", "J"),
-    filters = listOf(string("Exception while parsing InnerTube response")),
-)
-
-/**
- * PlayerResponseModel constructor (npr.<init>(yhz, long, npi, npq)).
- */
-internal object PlayerResponseModelCtorFingerprint : Fingerprint(
-    classFingerprint = PlayerResponseModelParseFingerprint,
-    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.CONSTRUCTOR),
+internal object PlayerResponseCallbackFingerprint : Fingerprint(
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL, AccessFlags.SYNTHETIC),
     returnType = "V",
-    parameters = listOf("L", "J", "L", "L"),
+    parameters = listOf("Ljava/lang/Object;"),
+    filters = listOf(
+        methodCall(definingClass = "Lj\$/time/Instant;", name = "now"),
+        methodCall(definingClass = "Ljava/lang/Long;", name = "valueOf"),
+        methodCall(definingClass = "Ljava/util/Set;", name = "iterator"),
+    ),
 )
 
 /**
- * Watch-screen channel binding (kga.b). Reads the current video's channelId/author.
+ * Watch-screen channel binding (kga.b). Not hooked (it never runs on the current watch page);
+ * only used to resolve the VideoDetails field of the player response.
  */
 internal object WatchChannelBindFingerprint : Fingerprint(
     accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
@@ -130,6 +126,20 @@ internal object SectionControllerAddFingerprint : Fingerprint(
             parameters = listOf("I", "Ljava/lang/Object;"),
             returnType = "V",
         ),
+    ),
+)
+
+/**
+ * Continuation (next page) request in the section list controller's base class (szn.J).
+ */
+internal object SectionControllerContinuationFingerprint : Fingerprint(
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    returnType = "V",
+    parameters = listOf("L"),
+    filters = listOf(
+        methodCall(definingClass = "Ljava/lang/Class;", name = "getSimpleName"),
+        methodCall(definingClass = "Ljava/lang/System;", name = "arraycopy"),
+        methodCall(definingClass = "Lj\$/util/concurrent/ConcurrentHashMap;", name = "clear"),
     ),
 )
 
@@ -312,3 +322,33 @@ internal object GmsClientGetServiceFingerprint : Fingerprint(
 )
 
 // endregion
+
+/** Browse request logging its fields (nut). Anchors the request class and its browseId field. */
+internal object BrowseRequestFingerprint : Fingerprint(
+    filters = listOf(string("browseId"), string("language")),
+    custom = { method, _ -> method.parameterTypes.isEmpty() },
+)
+
+/** Stub in the extension that receives the browse service member names. */
+internal object ExtensionBrowseMembersFingerprint : Fingerprint(
+    definingClass = EXTENSION_CLASS,
+    name = "browseMembers",
+    returnType = "Ljava/lang/String;",
+    parameters = listOf(),
+)
+
+/** Stub in the extension that receives the list controller's bulk insert method. */
+internal object ExtensionListAddAllFingerprint : Fingerprint(
+    definingClass = EXTENSION_CLASS,
+    name = "listAddAllMethod",
+    returnType = "Ljava/lang/String;",
+    parameters = listOf(),
+)
+
+/** Stub in the extension that receives the playback start descriptor field names. */
+internal object ExtensionDescriptorMembersFingerprint : Fingerprint(
+    definingClass = EXTENSION_CLASS,
+    name = "descriptorMembers",
+    returnType = "Ljava/lang/String;",
+    parameters = listOf(),
+)

@@ -19,15 +19,25 @@ https://github.com/titaniumgui/yt-kids-morphe-patches
 
 - **Allow-list filtering:** home, search and the "up next" row only show videos and channels you allowed.
   With an empty list, nothing is shown.
-- **Playback blocking:** videos from channels that aren't allowed, or whose channel is unknown, won't play.
+- **Recommendations from your channels:** Home and the "up next" row are filled with videos from the
+  allowed channels, taking turns between them, not only with what YouTube happens to suggest.
+- **Autoplay:** turn it on in the player's three-dot menu. It continues with allowed videos: when
+  YouTube suggests a next video from another channel, an allowed one is played instead.
+- **Playback blocking:** every video's channel is checked before it plays, including videos opened
+  from a link. Videos from channels that aren't allowed won't play.
 - **"Allow this channel" / "Remove channel" button** on the watch screen (next to Subscribe) and on
   channel pages. It is protected by the app's own parental gate (math question or your custom passcode).
 - **"Allowed channels" in parent Settings:** review and remove channels, and turn on **parent mode**,
   which pauses filtering for 15 minutes so you can browse and find channels to allow.
+- **Empty screens explain themselves:** a list with nothing allowed shows "Ask a parent to add
+  channels", and the app stops loading further pages.
+- **Backup and sync:** under Allowed channels, **Backup** exports the list to a file and imports it
+  on another device (add to the list, or replace it).
+- **No Sign in tab:** sign-in doesn't work in a patched app, so its button is hidden.
 - **Installs next to the official app:** it uses its own package ID (`app.titaniumgui.android.apps.youtube.kids`, changeable in the patch options), so it doesn't
   conflict with YouTube Kids from the Play Store and is never replaced by its updates.
 
-Each device keeps its own allow-list.
+Each device keeps its own allow-list; copy it between devices with Backup.
 
 ### Tips
 
@@ -36,8 +46,8 @@ Each device keeps its own allow-list.
 
 ### Known limitations
 
-- A video's channel is learned from home and search. Videos from an allowed channel that were never
-  seen there (some "up next" items, autoplay, shared links) may be hidden or blocked.
+- Only the "All" tab on Home gets videos added; it shows up to 60 of them.
+- A newly allowed channel shows up on Home the next time Home reloads.
 - Playlists are hidden, even from allowed channels, because they carry no channel ID.
 - The patches target one specific YouTube Kids version, listed below.
 
