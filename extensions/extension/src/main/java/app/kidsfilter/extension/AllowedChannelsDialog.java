@@ -55,7 +55,24 @@ final class AllowedChannelsDialog {
                     }
                 });
         builder.setNegativeButton("Close", null);
+        builder.setNeutralButton("Backup", (dialog, which) -> showBackup(activity));
         builder.show();
+    }
+
+    private static void showBackup(final Activity activity) {
+        if (activity.isFinishing()) return;
+        new AlertDialog.Builder(activity)
+                .setTitle("Back up allowed channels")
+                .setItems(new CharSequence[]{"Export to a file", "Import from a file"},
+                        (dialog, which) -> {
+                            if (which == 0 && KidsFilter.allowedChannelsCopy().isEmpty()) {
+                                KidsFilter.toast("There are no channels to export");
+                                return;
+                            }
+                            BackupActivity.start(activity, which == 1);
+                        })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private static void confirmRemove(final Activity activity, final String id, String name) {
