@@ -71,11 +71,11 @@ Android Auto only opens parked apps while the car is parked. The patch does not 
 ## 🩹 Patches list
 
 <!-- PATCHES_START -->
-> **[v1.1.0](https://github.com/titaniumgui/yt-kids-morphe-patches/releases/tag/v1.1.0)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**2 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v1.2.0-dev.1](https://github.com/titaniumgui/yt-kids-morphe-patches/releases/tag/v1.2.0-dev.1)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`dev`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**3 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|
-| 1 | [**YT Kids**](PATCHES.md#yt-kids-comgoogleandroidappsyoutubekids) | 2 | `11.46.543` | [`com.google.android.apps.youtube.kids`](https://play.google.com/store/apps/details?id=com.google.android.apps.youtube.kids) |
+| 1 | [**YT Kids**](PATCHES.md#yt-kids-comgoogleandroidappsyoutubekids) | 3 | `experimental 11.50.541`, `11.46.543` | [`com.google.android.apps.youtube.kids`](https://play.google.com/store/apps/details?id=com.google.android.apps.youtube.kids) |
 <!-- PATCHES_END -->
 
 ## 🛠️ Building locally
