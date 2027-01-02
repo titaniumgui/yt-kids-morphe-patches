@@ -61,6 +61,10 @@ while a video is open, so go back to the home screen first.
 
 Android Auto only opens parked apps while the car is parked. The patch does not change that.
 
+The Android Auto feature was contributed by [JanRi3D](https://github.com/JanRi3D), adapted from
+[Morphe's parked-app patch](https://github.com/MorpheApp/morphe-patches/pull/4930) and
+[JohnInNL's patch set](https://codeberg.org/JohnInNL/nl-morphe-patches).
+
 ### Known limitations
 
 - Only the "All" tab on Home gets videos added; it shows up to 60 of them.
